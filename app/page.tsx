@@ -1,14 +1,11 @@
 'use client'
 
-import { useState } from 'react'
 import { WalletConnection } from './components/WalletConnection'
 import { SplitWiseInterface } from './components/SplitWiseInterface'
-import { DemoMode } from './components/DemoMode'
 import { useWallet } from '@aptos-labs/wallet-adapter-react'
 
 export default function Home() {
   const { connected } = useWallet()
-  const [showDemo, setShowDemo] = useState(false)
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-6xl">
@@ -26,19 +23,7 @@ export default function Home() {
       </div>
 
       {/* Main Content */}
-      {showDemo ? (
-        <div>
-          <div className="text-center mb-6">
-            <button
-              onClick={() => setShowDemo(false)}
-              className="btn-secondary text-sm"
-            >
-              ← Back to Wallet Mode
-            </button>
-          </div>
-          <DemoMode />
-        </div>
-      ) : !connected ? (
+      {!connected ? (
         <div className="max-w-md mx-auto">
           <div className="card text-center">
             <div className="mb-6">
@@ -53,18 +38,6 @@ export default function Home() {
               </p>
             </div>
             <WalletConnection />
-            
-            <div className="mt-6 pt-4 border-t">
-              <p className="text-sm text-gray-600 mb-3">
-                Don't have a wallet? Try the demo version:
-              </p>
-              <button
-                onClick={() => setShowDemo(true)}
-                className="btn-primary w-full"
-              >
-                🚀 Try Demo Mode
-              </button>
-            </div>
           </div>
         </div>
       ) : (

@@ -18,6 +18,7 @@ export function SplitWiseInterface() {
   const [friends, setFriends] = useState<Friend[]>([])
   const [transfers, setTransfers] = useState<MoneyTransfer[]>([])
   const [activeTab, setActiveTab] = useState<'expenses' | 'debts' | 'friends' | 'send' | 'history'>('expenses')
+  const [isSettlingDebt, setIsSettlingDebt] = useState<string>('')
   const [sdk] = useState(() => new SmoothSendSDK({
     timeout: 30000,
     retries: 3,
@@ -37,25 +38,68 @@ export function SplitWiseInterface() {
         setBalance(parseFloat(usdcBalance?.balance || '0'))
       } catch (error) {
         console.error('Balance fetch error:', error)
-        // Use demo balance for testnet
-        setBalance(parseFloat(process.env.NEXT_PUBLIC_DEMO_BALANCE || '1250.75'))
+        setBalance(0)
       }
     }
     
     fetchBalance()
   }, [account?.address, sdk])
 
-  // Load data from localStorage
+  // Clean up old demo data and load valid data from localStorage
   useEffect(() => {
     if (account?.address) {
+      // Clean up old demo data
+      const cleanDemoData = (data: any[]): any[] => {
+        return data.filter(item => {
+          // Remove items with invalid transaction hashes
+          if (item.txHash) {
+            const txHash = String(item.txHash)
+            if (
+              txHash.includes('demo_') || 
+              txHash.includes('demo') ||
+              txHash.includes('[object') ||
+              txHash.length < 60 || // Real Aptos tx hashes are longer
+              !txHash.startsWith('0x') // Real Aptos tx hashes start with 0x
+            ) {
+              return false
+            }
+          }
+          return true
+        })
+      }
+
       const savedExpenses = localStorage.getItem(`splitwise_expenses_${account.address.toString()}`)
       if (savedExpenses) {
-        setExpenses(JSON.parse(savedExpenses))
+        try {
+          const expenses = JSON.parse(savedExpenses)
+          const cleanedExpenses = cleanDemoData(expenses)
+          setExpenses(cleanedExpenses)
+          
+          // Update localStorage with cleaned data
+          if (cleanedExpenses.length !== expenses.length) {
+            localStorage.setItem(`splitwise_expenses_${account.address.toString()}`, JSON.stringify(cleanedExpenses))
+          }
+        } catch (error) {
+          console.error('Error loading expenses:', error)
+          setExpenses([])
+        }
       }
       
       const savedTransfers = localStorage.getItem(`splitwise_transfers_${account.address.toString()}`)
       if (savedTransfers) {
-        setTransfers(JSON.parse(savedTransfers))
+        try {
+          const transfers = JSON.parse(savedTransfers)
+          const cleanedTransfers = cleanDemoData(transfers)
+          setTransfers(cleanedTransfers)
+          
+          // Update localStorage with cleaned data
+          if (cleanedTransfers.length !== transfers.length) {
+            localStorage.setItem(`splitwise_transfers_${account.address.toString()}`, JSON.stringify(cleanedTransfers))
+          }
+        } catch (error) {
+          console.error('Error loading transfers:', error)
+          setTransfers([])
+        }
       }
     }
   }, [account?.address])
@@ -90,6 +134,20 @@ export function SplitWiseInterface() {
     }
   }
 
+  const handleClearAllData = () => {
+    if (confirm('Are you sure you want to clear all data? This will remove all expenses, transfers, and friends. This action cannot be undone.')) {
+      if (account?.address) {
+        localStorage.removeItem(`splitwise_expenses_${account.address.toString()}`)
+        localStorage.removeItem(`splitwise_transfers_${account.address.toString()}`)
+        localStorage.removeItem(`splitwise_friends_${account.address.toString()}`)
+        setExpenses([])
+        setTransfers([])
+        setFriends([])
+        alert('All data has been cleared successfully!')
+      }
+    }
+  }
+
   const handleSettleExpense = async (expenseId: string) => {
     const expense = expenses.find(e => e.id === expenseId)
     if (!expense || !account) return
@@ -97,23 +155,14 @@ export function SplitWiseInterface() {
     const userShare = expense.amount / expense.splitBetween.length
     
     try {
-      // For demo purposes, simulate a successful settlement
-      const txHash = `demo_settlement_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-      
-      // Simulate network delay
-      await new Promise(resolve => setTimeout(resolve, 1500))
-
-      // Mark expense as settled for this user
+      // Mark expense as settled (no blockchain transaction needed for marking settled)
       setExpenses(prev => prev.map(e => 
         e.id === expenseId 
           ? { ...e, settled: true }
           : e
       ))
-
-      // Update balance
-      setBalance(prev => prev - userShare)
       
-      alert(`Settlement successful! Transaction: ${txHash}`)
+      alert(`Expense marked as settled!`)
     } catch (error) {
       console.error('Settlement error:', error)
       alert('Settlement failed. Please try again.')
@@ -123,12 +172,75 @@ export function SplitWiseInterface() {
   const handleSettleDebt = async (creditorAddress: string, amount: number) => {
     if (!account) return
 
+    setIsSettlingDebt(creditorAddress)
+    
     try {
-      // For demo purposes, simulate a successful debt settlement
-      const txHash = `demo_debt_settlement_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+      // Convert amount to micro USDC (6 decimals)
+      const amountInMicroUSDC = Math.floor(amount * 1_000_000)
       
-      // Simulate network delay
-      await new Promise(resolve => setTimeout(resolve, 1500))
+      // Get transfer quote
+      const quote = await sdk.getTransferQuote('aptos-testnet', 'USDC', amountInMicroUSDC)
+      
+      if (!quote.success) {
+        throw new Error('Failed to get transfer quote')
+      }
+
+      // Prepare transaction data
+      const transferData = {
+        fromAddress: account.address.toString(),
+        toAddress: creditorAddress,
+        amount: amountInMicroUSDC,
+        coinType: quote.coinType,
+        relayerFee: quote.relayerFee,
+        functionName: 'send_with_fee'
+      }
+
+      // Create transaction
+      const transactionBytes = await sdk.createTransferTransaction('aptos-testnet', transferData)
+      
+      if (!transactionBytes.success) {
+        throw new Error('Failed to create transaction')
+      }
+
+      // Sign transaction
+      const walletResponse = await window.aptos?.signTransaction(transactionBytes.transactionBytes)
+      
+      if (!walletResponse) {
+        throw new Error('Transaction signing failed')
+      }
+
+      // Extract signature components
+      const signature = walletResponse.signature
+      const publicKey = walletResponse.publicKey || account.publicKey?.toString()
+      
+      if (!signature || !publicKey) {
+        throw new Error('Missing signature or public key')
+      }
+
+      // Submit signed transaction
+      const signedTransferData = {
+        transferData: {
+          ...transferData,
+          transactionBytes: Array.from(transactionBytes.transactionBytes),
+          authenticatorBytes: Array.from(walletResponse.authenticator || []),
+          publicKey: publicKey
+        },
+        signature: signature,
+        signatureType: 'Ed25519' as const,
+        publicKey: publicKey
+      }
+
+      const result = await sdk.executeTransfer(signedTransferData, 'aptos-testnet')
+
+      if (!result.success || !result.txHash) {
+        throw new Error('Transaction execution failed')
+      }
+
+      // Ensure txHash is a string, not an object
+      const txHashString = typeof result.txHash === 'string' ? result.txHash : String(result.txHash)
+      
+      console.log('Debt settlement result:', result)
+      console.log('Transaction hash:', txHashString)
 
       // Mark relevant expenses as settled
       setExpenses(prev => prev.map(expense => {
@@ -142,13 +254,42 @@ export function SplitWiseInterface() {
         return expense
       }))
 
-      // Update balance
-      setBalance(prev => prev - amount)
+      // Add settlement transfer to history
+      const creditorName = friends.find(f => f.address === creditorAddress)?.name || 
+                          `${creditorAddress.slice(0, 8)}...${creditorAddress.slice(-6)}`
       
-      alert(`Payment successful! Transaction: ${txHash}`)
-    } catch (error) {
+      const settlementTransfer: MoneyTransfer = {
+        id: `settlement_${Date.now()}`,
+        from: account.address.toString(),
+        fromName: 'You',
+        to: creditorAddress,
+        toName: creditorName,
+        amount: amount,
+        description: `Debt settlement to ${creditorName}`,
+        txHash: txHashString,
+        timestamp: Date.now(),
+        type: 'sent',
+        status: 'success'
+      }
+
+      setTransfers(prev => [settlementTransfer, ...prev])
+
+      // Refresh balance from blockchain
+      try {
+        const balances = await sdk.getBalance('aptos-testnet', account.address.toString(), 'USDC')
+        const usdcBalance = balances.find(b => b.symbol === 'USDC') || balances[0]
+        setBalance(parseFloat(usdcBalance?.balance || '0'))
+      } catch (balanceError) {
+        // Fallback to manual balance update if refresh fails
+        setBalance(prev => prev - amount)
+      }
+      
+      alert(`Payment successful!\nTransaction: ${txHashString}`)
+    } catch (error: any) {
       console.error('Payment error:', error)
-      alert('Payment failed. Please try again.')
+      alert(`Payment failed: ${error.message}`)
+    } finally {
+      setIsSettlingDebt('')
     }
   }
 
@@ -164,12 +305,21 @@ export function SplitWiseInterface() {
             {account.address.toString().slice(0, 12)}...{account.address.toString().slice(-8)}
           </p>
         </div>
-        <button
-          onClick={disconnect}
-          className="btn-secondary"
-        >
-          Disconnect
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleClearAllData}
+            className="btn-secondary text-xs"
+            title="Clear all stored data"
+          >
+            Clear Data
+          </button>
+          <button
+            onClick={disconnect}
+            className="btn-secondary"
+          >
+            Disconnect
+          </button>
+        </div>
       </div>
 
       {/* Balance Display */}
@@ -255,6 +405,7 @@ export function SplitWiseInterface() {
           <DebtSummary 
             expenses={expenses}
             onSettleDebt={handleSettleDebt}
+            isSettling={isSettlingDebt}
           />
         </div>
       ) : activeTab === 'friends' ? (
@@ -270,6 +421,7 @@ export function SplitWiseInterface() {
             balance={balance}
             sdk={sdk}
             onTransferComplete={handleTransferComplete}
+            onBalanceUpdate={setBalance}
           />
         </div>
       ) : activeTab === 'history' ? (

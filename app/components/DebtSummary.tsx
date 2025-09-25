@@ -6,6 +6,7 @@ import { Expense } from './ExpenseForm'
 interface DebtSummaryProps {
   expenses: Expense[]
   onSettleDebt: (creditorAddress: string, amount: number) => void
+  isSettling?: string // address of the debt being settled
 }
 
 interface DebtBalance {
@@ -14,7 +15,7 @@ interface DebtBalance {
   amount: number // positive = they owe you, negative = you owe them
 }
 
-export function DebtSummary({ expenses, onSettleDebt }: DebtSummaryProps) {
+export function DebtSummary({ expenses, onSettleDebt, isSettling }: DebtSummaryProps) {
   const { account } = useWallet()
 
   // Calculate net balances with each person
@@ -121,10 +122,22 @@ export function DebtSummary({ expenses, onSettleDebt }: DebtSummaryProps) {
               
               {debt.amount < 0 && (
                 <button
-                  onClick={() => onSettleDebt(debt.address, Math.abs(debt.amount))}
-                  className="btn-success text-xs mt-2"
+                  onClick={() => {
+                    if (confirm(`Are you sure you want to settle $${Math.abs(debt.amount).toFixed(2)} with ${debt.name}? This will send a real USDC transfer.`)) {
+                      onSettleDebt(debt.address, Math.abs(debt.amount))
+                    }
+                  }}
+                  disabled={isSettling === debt.address}
+                  className="btn-success text-xs mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Settle ${Math.abs(debt.amount).toFixed(2)}
+                  {isSettling === debt.address ? (
+                    <>
+                      <span className="inline-block animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-1"></span>
+                      Settling...
+                    </>
+                  ) : (
+                    `Settle $${Math.abs(debt.amount).toFixed(2)}`
+                  )}
                 </button>
               )}
             </div>

@@ -15,6 +15,7 @@ export interface Expense {
   splitBetweenNames: string[]
   date: number
   settled: boolean
+  txHash?: string
 }
 
 interface ExpenseFormProps {
@@ -65,6 +66,10 @@ export function ExpenseForm({ sdk, balance, friends, onExpenseAdded }: ExpenseFo
       if (!splitAddresses.includes(account.address.toString())) {
         splitAddresses.push(account.address.toString())
       }
+
+      // Expenses are tracked off-chain for splitting purposes
+      // Settlement will happen via real transfers when users pay back debts
+      // No transaction hash needed for expense creation
 
       const expense: Expense = {
         id: `expense_${Date.now()}`,

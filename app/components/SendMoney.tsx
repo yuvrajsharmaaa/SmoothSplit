@@ -24,9 +24,10 @@ interface SendMoneyProps {
   balance: number
   sdk: SmoothSendSDK
   onTransferComplete: (transfer: MoneyTransfer) => void
+  onBalanceUpdate: (newBalance: number) => void
 }
 
-export function SendMoney({ friends, balance, sdk, onTransferComplete }: SendMoneyProps) {
+export function SendMoney({ friends, balance, sdk, onTransferComplete, onBalanceUpdate }: SendMoneyProps) {
   const { account } = useWallet()
   const [selectedFriend, setSelectedFriend] = useState<string>('')
   const [amount, setAmount] = useState('')
@@ -43,15 +44,80 @@ export function SendMoney({ friends, balance, sdk, onTransferComplete }: SendMon
     const amountValue = parseFloat(amount)
     if (amountValue <= 0 || amountValue > balance) return
 
+    // Confirmation dialog
+    if (!confirm(`Are you sure you want to send $${amountValue.toFixed(2)} USDC to ${friend.name}? This will be a real blockchain transaction.`)) {
+      return
+    }
+
     setIsSending(true)
 
     try {
-      // For demo purposes, simulate a successful transfer
-      // In production, you would use: await sdk.transfer({...})
-      const txHash = `demo_tx_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+      // Convert amount to micro USDC (6 decimals)
+      const amountInMicroUSDC = Math.floor(amountValue * 1_000_000)
       
-      // Simulate network delay
-      await new Promise(resolve => setTimeout(resolve, 2000))
+      // Get transfer quote
+      const quote = await sdk.getTransferQuote('aptos-testnet', 'USDC', amountInMicroUSDC)
+      
+      if (!quote.success) {
+        throw new Error('Failed to get transfer quote')
+      }
+
+      // Prepare transaction data
+      const transferData = {
+        fromAddress: account.address.toString(),
+        toAddress: friend.address,
+        amount: amountInMicroUSDC,
+        coinType: quote.coinType,
+        relayerFee: quote.relayerFee,
+        functionName: 'send_with_fee'
+      }
+
+      // Create and sign transaction
+      const transactionBytes = await sdk.createTransferTransaction('aptos-testnet', transferData)
+      
+      if (!transactionBytes.success) {
+        throw new Error('Failed to create transaction')
+      }
+
+      // Sign transaction with wallet
+      const walletResponse = await window.aptos?.signTransaction(transactionBytes.transactionBytes)
+      
+      if (!walletResponse) {
+        throw new Error('Transaction signing failed')
+      }
+
+      // Extract signature components
+      const signature = walletResponse.signature
+      const publicKey = walletResponse.publicKey || account.publicKey?.toString()
+      
+      if (!signature || !publicKey) {
+        throw new Error('Missing signature or public key')
+      }
+
+      // Submit signed transaction
+      const signedTransferData = {
+        transferData: {
+          ...transferData,
+          transactionBytes: Array.from(transactionBytes.transactionBytes),
+          authenticatorBytes: Array.from(walletResponse.authenticator || []),
+          publicKey: publicKey
+        },
+        signature: signature,
+        signatureType: 'Ed25519' as const,
+        publicKey: publicKey
+      }
+
+      const result = await sdk.executeTransfer(signedTransferData, 'aptos-testnet')
+
+      if (!result.success || !result.txHash) {
+        throw new Error('Transaction execution failed')
+      }
+
+      // Ensure txHash is a string, not an object
+      const txHash = typeof result.txHash === 'string' ? result.txHash : String(result.txHash)
+      
+      console.log('Transaction result:', result)
+      console.log('Transaction hash:', txHash)
 
       const transfer: MoneyTransfer = {
         id: `transfer_${Date.now()}`,
@@ -69,12 +135,21 @@ export function SendMoney({ friends, balance, sdk, onTransferComplete }: SendMon
 
       onTransferComplete(transfer)
 
+      // Refresh balance from blockchain
+      try {
+        const balances = await sdk.getBalance('aptos-testnet', account.address.toString(), 'USDC')
+        const usdcBalance = balances.find(b => b.symbol === 'USDC') || balances[0]
+        onBalanceUpdate(parseFloat(usdcBalance?.balance || '0'))
+      } catch (balanceError) {
+        console.error('Balance refresh error:', balanceError)
+      }
+
       // Reset form
       setSelectedFriend('')
       setAmount('')
       setDescription('')
       
-      alert(`Successfully sent $${amountValue.toFixed(2)} to ${friend.name}!`)
+      alert(`Successfully sent $${amountValue.toFixed(2)} to ${friend.name}!\nTransaction: ${txHash}`)
     } catch (error) {
       console.error('Send money error:', error)
       

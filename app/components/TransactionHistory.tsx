@@ -21,6 +21,7 @@ type TransactionItem = {
   youOwe?: boolean
   youPaid?: boolean
   details?: string
+  txHash?: string
 }
 
 export function TransactionHistory({ transfers, expenses }: TransactionHistoryProps) {
@@ -42,7 +43,8 @@ export function TransactionHistory({ transfers, expenses }: TransactionHistoryPr
         counterparty: transfer.type === 'sent' ? transfer.to : transfer.from,
         counterpartyName: transfer.type === 'sent' ? transfer.toName : transfer.fromName,
         youPaid: transfer.type === 'sent',
-        details: transfer.type === 'sent' ? `You sent money to ${transfer.toName}` : `${transfer.fromName} sent you money`
+        details: transfer.type === 'sent' ? `You sent money to ${transfer.toName}` : `${transfer.fromName} sent you money`,
+        txHash: transfer.txHash
       })
     })
 
@@ -63,7 +65,8 @@ export function TransactionHistory({ transfers, expenses }: TransactionHistoryPr
         youOwe: !isPayer && !expense.settled,
         details: isPayer 
           ? `You paid $${expense.amount.toFixed(2)}, your share: $${userShare.toFixed(2)}` 
-          : `Your share: $${userShare.toFixed(2)} ${expense.settled ? '(settled)' : '(pending)'}`
+          : `Your share: $${userShare.toFixed(2)} ${expense.settled ? '(settled)' : '(pending)'}`,
+        txHash: expense.txHash
       })
     })
 
@@ -163,6 +166,21 @@ export function TransactionHistory({ transfers, expenses }: TransactionHistoryPr
                   <p className="text-xs text-gray-500">
                     {new Date(transaction.date).toLocaleDateString()}
                   </p>
+                  {transaction.txHash && 
+                   typeof transaction.txHash === 'string' &&
+                   !transaction.txHash.includes('demo') && 
+                   !transaction.txHash.includes('[object') &&
+                   transaction.txHash.length >= 60 && 
+                   transaction.txHash.startsWith('0x') && (
+                    <a
+                      href={`https://explorer.aptoslabs.com/txn/${transaction.txHash}?network=testnet`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-primary-500 hover:text-primary-600 underline mt-1 block"
+                    >
+                      View Transaction
+                    </a>
+                  )}
                 </div>
               </div>
 
