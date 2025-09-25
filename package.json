@@ -1,0 +1,30 @@
+{
+  "name": "splitwise-dapp",
+  "version": "1.0.0",
+  "description": "Splitwise-like expense sharing dApp using SmoothSend SDK on Aptos",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@aptos-labs/ts-sdk": "^5.0.0",
+    "@aptos-labs/wallet-adapter-core": "^7.0.4",
+    "@aptos-labs/wallet-adapter-react": "^7.0.4",
+    "@smoothsend/sdk": "^1.0.0-beta.14",
+    "next": "14.2.16",
+    "react": "^18",
+    "react-dom": "^18",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "autoprefixer": "^8.5",
+    "postcss": "^8.5"
+  }
+}
