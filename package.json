@@ -14,7 +14,7 @@
     "@aptos-labs/wallet-adapter-core": "^7.0.4",
     "@aptos-labs/wallet-adapter-react": "^7.0.4",
     "@smoothsend/sdk": "^1.0.0-beta.14",
-    "next": "14.2.16",
+    "next": "14.2.35",
     "react": "^18",
     "react-dom": "^18",
     "tailwindcss": "^3.4.17",
